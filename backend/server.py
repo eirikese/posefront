@@ -373,6 +373,16 @@ class PoseServer:
                             await self.unregister_viewer(ws)
                             log.info("PWA client registered as source via config")
 
+                    elif msg_type == "ping":
+                        # RTT measurement — echo back immediately
+                        try:
+                            await ws.send(json.dumps({
+                                "type": "pong",
+                                "t": data.get("t"),
+                            }))
+                        except Exception:
+                            pass
+
                     elif msg_type == "config":
                         if "target_fps" in data:
                             self.config.target_fps = int(data["target_fps"])
