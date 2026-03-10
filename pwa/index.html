@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0a0b0e">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<title>POSE Capture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@300;400;500&family=Sora:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #0a0b0e;
+    --surface: #111318;
+    --surface-2: #181b22;
+    --surface-3: #1e222b;
+    --border: #252a35;
+    --text: #e4e7ed;
+    --text-dim: #7a8295;
+    --text-muted: #3d4455;
+    --green: #22d68a;
+    --green-dim: #22d68a33;
+    --green-glow: #22d68a55;
+    --red: #f43f5e;
+    --red-dim: #f43f5e33;
+    --amber: #f59e0b;
+    --amber-dim: #f59e0b33;
+    --blue: #3b82f6;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Sora', sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ─── Safe Area for Notch Phones ─── */
+  .safe-top { padding-top: env(safe-area-inset-top, 0px); background: var(--surface); }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--surface); }
+
+  /* ─── Header ─── */
+  .top-bar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+    z-index: 50;
+  }
+
+  .top-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .app-badge {
+    background: var(--green);
+    color: var(--bg);
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    font-weight: 500;
+    letter-spacing: 3px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    text-transform: uppercase;
+  }
+
+  .conn-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .conn-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: all 0.4s;
+  }
+
+  .conn-dot.live {
+    background: var(--green);
+    box-shadow: 0 0 8px var(--green-glow);
+    animation: dot-pulse 2s ease-in-out infinite;
+  }
+
+  .conn-dot.error {
+    background: var(--red);
+    box-shadow: 0 0 8px var(--red-dim);
+  }
+
+  @keyframes dot-pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.85); }
+  }
+
+  .top-stats {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .stat {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    color: var(--text-dim);
+    letter-spacing: 0.5px;
+  }
+
+  .stat strong {
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  /* ─── Camera Viewport ─── */
+  .viewport {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: #000;
+  }
+
+  #cameraFeed {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transform: scaleX(-1); /* mirror for front cam */
+  }
+
+  #cameraFeed.rear { transform: scaleX(1); }
+
+  /* Corner Guides */
+  .guide { position: absolute; border-color: var(--green); border-style: solid; opacity: 0.35; transition: opacity 0.3s; }
+  .guide.active { opacity: 0.7; }
+  .guide-tl { top: 20px; left: 20px; width: 28px; height: 28px; border-width: 2px 0 0 2px; border-radius: 4px 0 0 0; }
+  .guide-tr { top: 20px; right: 20px; width: 28px; height: 28px; border-width: 2px 2px 0 0; border-radius: 0 4px 0 0; }
+  .guide-bl { bottom: 20px; left: 20px; width: 28px; height: 28px; border-width: 0 0 2px 2px; border-radius: 0 0 0 4px; }
+  .guide-br { bottom: 20px; right: 20px; width: 28px; height: 28px; border-width: 0 2px 2px 0; border-radius: 0 0 4px 0; }
+
+  /* Center Crosshair */
+  .crosshair {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 40px; height: 40px;
+    opacity: 0.15;
+    pointer-events: none;
+  }
+
+  .crosshair::before, .crosshair::after {
+    content: '';
+    position: absolute;
+    background: var(--green);
+    border-radius: 1px;
+  }
+
+  .crosshair::before { width: 1px; height: 100%; left: 50%; top: 0; }
+  .crosshair::after  { height: 1px; width: 100%; top: 50%; left: 0; }
+
+  /* Live Indicator */
+  .live-badge {
+    position: absolute;
+    top: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    align-items: center;
+    gap: 7px;
+    background: rgba(10,11,14,0.85);
+    backdrop-filter: blur(16px);
+    padding: 6px 14px;
+    border-radius: 100px;
+    border: 1px solid var(--green-dim);
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--green);
+    z-index: 10;
+  }
+
+  .live-badge.active { display: flex; }
+
+  .live-rec {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--red);
+    animation: rec-blink 1.2s ease-in-out infinite;
+  }
+
+  @keyframes rec-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.15; }
+  }
+
+  /* Bandwidth Overlay */
+  .bw-overlay {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(10,11,14,0.8);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 14px;
+    display: flex;
+    gap: 16px;
+    font-family: var(--mono);
+    font-size: 0.58rem;
+    color: var(--text-dim);
+    letter-spacing: 0.5px;
+    z-index: 10;
+  }
+
+  .bw-overlay .val { color: var(--text); font-weight: 500; }
+
+  /* ─── Bottom Controls ─── */
+  .controls {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 14px 16px;
+    flex-shrink: 0;
+    z-index: 50;
+  }
+
+  /* Setup Panel (shown when not streaming) */
+  .setup-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .input-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .input-field {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .input-field label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .input-field input, .input-field select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  .input-field input:focus, .input-field select:focus {
+    border-color: var(--green);
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .btn-main {
+    flex: 1;
+    padding: 14px;
+    border: none;
+    border-radius: 8px;
+    font-family: var(--sans);
+    font-size: 0.82rem;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .btn-start {
+    background: var(--green);
+    color: var(--bg);
+  }
+
+  .btn-start:active { transform: scale(0.97); }
+  .btn-start:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-stop {
+    background: var(--red);
+    color: white;
+  }
+
+  .btn-stop:active { transform: scale(0.97); }
+
+  .btn-icon {
+    width: 48px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-dim);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .btn-icon:active { background: var(--surface-3); }
+  .btn-icon svg { width: 20px; height: 20px; }
+
+  /* Streaming Controls (shown when streaming) */
+  .stream-controls {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .stream-controls.active { display: flex; }
+  .setup-panel.hidden { display: none; }
+
+  .stream-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  /* Quality Slider */
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface-2);
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+
+  .slider-row label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+    min-width: 50px;
+  }
+
+  .slider-row input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+
+  .slider-row input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    background: var(--green);
+    border-radius: 50%;
+    cursor: pointer;
+  }
+
+  .slider-val {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--text);
+    min-width: 32px;
+    text-align: right;
+  }
+
+  /* ─── Toast Notifications ─── */
+  .toast-container {
+    position: fixed;
+    top: env(safe-area-inset-top, 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .toast {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 16px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--text);
+    backdrop-filter: blur(16px);
+    animation: toast-in 0.3s ease-out;
+    white-space: nowrap;
+  }
+
+  .toast.error { border-color: var(--red-dim); color: var(--red); }
+  .toast.success { border-color: var(--green-dim); color: var(--green); }
+
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(-10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ─── Landscape Adjustments ─── */
+  @media (orientation: landscape) {
+    .controls { padding: 10px 16px; }
+    .setup-panel { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+    .input-row { flex: 1; min-width: 200px; }
+    .btn-row { align-self: flex-end; }
+  }
+
+  /* ─── Wake Lock Indicator ─── */
+  .wake-lock-badge {
+    font-family: var(--mono);
+    font-size: 0.52rem;
+    color: var(--text-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: none;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .wake-lock-badge.active { display: flex; color: var(--amber); }
+</style>
+</head>
+<body>
+
+<div class="safe-top"></div>
+
+<!-- Top Bar -->
+<div class="top-bar">
+  <div class="top-bar-left">
+    <div class="app-badge">POSE</div>
+    <div class="conn-label">
+      <div class="conn-dot" id="connDot"></div>
+      <span id="connLabel">Offline</span>
+    </div>
+  </div>
+  <div class="top-stats">
+    <div class="wake-lock-badge" id="wakeBadge">
+      <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+      AWK
+    </div>
+    <div class="stat">TX <strong id="statTx">0</strong> f/s</div>
+    <div class="stat"><strong id="statRes">--</strong></div>
+  </div>
+</div>
+
+<!-- Camera Viewport -->
+<div class="viewport">
+  <video id="cameraFeed" autoplay playsinline muted></video>
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <div class="guide guide-tl" id="g1"></div>
+  <div class="guide guide-tr" id="g2"></div>
+  <div class="guide guide-bl" id="g3"></div>
+  <div class="guide guide-br" id="g4"></div>
+  <div class="crosshair"></div>
+
+  <div class="live-badge" id="liveBadge">
+    <div class="live-rec"></div>
+    Streaming
+  </div>
+
+  <div class="bw-overlay" id="bwOverlay" style="display:none;">
+    <div>SIZE <span class="val" id="bwSize">--</span></div>
+    <div>BW <span class="val" id="bwRate">--</span></div>
+    <div>QUEUE <span class="val" id="bwQueue">0</span></div>
+  </div>
+</div>
+
+<!-- Bottom Controls -->
+<div class="controls">
+  <!-- Setup (pre-stream) -->
+  <div class="setup-panel" id="setupPanel">
+    <div class="input-row">
+      <div class="input-field" style="flex: 2;">
+        <label>Backend Server</label>
+        <input type="text" id="serverUrl" value="ws://192.168.1.100:8765" placeholder="ws://ip:port">
+      </div>
+      <div class="input-field" style="flex: 1;">
+        <label>FPS Target</label>
+        <select id="fpsSelect">
+          <option value="5">5 fps</option>
+          <option value="10">10 fps</option>
+          <option value="15" selected>15 fps</option>
+          <option value="20">20 fps</option>
+          <option value="30">30 fps</option>
+        </select>
+      </div>
+    </div>
+    <div class="input-row">
+      <div class="input-field">
+        <label>Resolution</label>
+        <select id="resSelect">
+          <option value="320">320p (fast)</option>
+          <option value="480" selected>480p (balanced)</option>
+          <option value="640">640p (quality)</option>
+          <option value="960">960p (high)</option>
+        </select>
+      </div>
+      <div class="input-field">
+        <label>Camera</label>
+        <select id="camSelect">
+          <option value="environment">Rear</option>
+          <option value="user">Front</option>
+        </select>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="btn-main btn-start" id="startBtn" onclick="startStream()">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        Start Streaming
+      </button>
+    </div>
+  </div>
+
+  <!-- Active Streaming Controls -->
+  <div class="stream-controls" id="streamControls">
+    <div class="slider-row">
+      <label>Quality</label>
+      <input type="range" id="qualitySlider" min="10" max="95" value="65" oninput="updateQuality(this.value)">
+      <span class="slider-val" id="qualityVal">65</span>
+    </div>
+    <div class="stream-actions">
+      <button class="btn-main btn-stop" id="stopBtn" onclick="stopStream()" style="flex:1;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+        Stop
+      </button>
+      <button class="btn-icon" id="flipBtn" onclick="flipCamera()" title="Switch Camera">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      </button>
+      <button class="btn-icon" id="torchBtn" onclick="toggleTorch()" title="Toggle Torch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2v1"/><path d="m4.93 4.93.7.7"/><path d="M2 12h1"/><path d="m19.07 4.93-.7.7"/><path d="M22 12h-1"/><path d="M15.5 8a3.5 3.5 0 1 0-7 0c0 2 1.5 3 1.5 5h4c0-2 1.5-3 1.5-5Z"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="safe-bottom"></div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────────
+let ws = null;
+let mediaStream = null;
+let streaming = false;
+let frameTimer = null;
+let wakeLock = null;
+let torchOn = false;
+
+let framesSent = 0;
+let bytesSent = 0;
+let fpsCounter = 0;
+let fpsTime = performance.now();
+let lastFrameSize = 0;
+
+const video = document.getElementById('cameraFeed');
+const canvas = document.getElementById('captureCanvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+// ─── Camera ─────────────────────────────────────────────────────────────
+async function initCamera() {
+  const facing = document.getElementById('camSelect').value;
+  const res = parseInt(document.getElementById('resSelect').value);
+
+  const constraints = {
+    video: {
+      facingMode: { ideal: facing },
+      width: { ideal: res * (16/9) },
+      height: { ideal: res },
+      frameRate: { ideal: 30 },
+    },
+    audio: false,
+  };
+
+  try {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach(t => t.stop());
+    }
+    mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+    video.srcObject = mediaStream;
+
+    // Mirror only front cam
+    video.classList.toggle('rear', facing === 'environment');
+
+    // Update resolution display
+    const track = mediaStream.getVideoTracks()[0];
+    const settings = track.getSettings();
+    document.getElementById('statRes').textContent = `${settings.width}×${settings.height}`;
+
+    return true;
+  } catch (err) {
+    showToast('Camera access denied: ' + err.message, 'error');
+    return false;
+  }
+}
+
+// ─── WebSocket ──────────────────────────────────────────────────────────
+function connectWS() {
+  return new Promise((resolve, reject) => {
+    const url = document.getElementById('serverUrl').value.trim();
+    if (!url) { reject(new Error('No server URL')); return; }
+
+    try {
+      ws = new WebSocket(url);
+    } catch (e) {
+      reject(e); return;
+    }
+
+    ws.binaryType = 'arraybuffer';
+
+    const timeout = setTimeout(() => {
+      ws.close();
+      reject(new Error('Connection timeout'));
+    }, 5000);
+
+    ws.onopen = () => {
+      clearTimeout(timeout);
+      updateConnStatus('live', 'Connected');
+      showToast('Connected to backend', 'success');
+      resolve();
+    };
+
+    ws.onclose = () => {
+      clearTimeout(timeout);
+      updateConnStatus('off', 'Offline');
+      if (streaming) {
+        showToast('Connection lost — retrying...', 'error');
+        setTimeout(reconnect, 2000);
+      }
+    };
+
+    ws.onerror = () => {
+      clearTimeout(timeout);
+      updateConnStatus('error', 'Error');
+      reject(new Error('WebSocket error'));
+    };
+
+    ws.onmessage = (evt) => {
+      // Handle any responses from backend (config acks, etc.)
+      try {
+        const data = JSON.parse(evt.data);
+        if (data.type === 'config_ack') {
+          showToast('Config updated', 'success');
+        }
+      } catch(e) {}
+    };
+  });
+}
+
+async function reconnect() {
+  if (!streaming) return;
+  try {
+    await connectWS();
+  } catch (e) {
+    if (streaming) setTimeout(reconnect, 3000);
+  }
+}
+
+// ─── Frame Capture & Send ───────────────────────────────────────────────
+function startFrameLoop() {
+  const fps = parseInt(document.getElementById('fpsSelect').value);
+  const interval = 1000 / fps;
+
+  frameTimer = setInterval(() => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (video.readyState < 2) return;
+
+    // Size canvas to desired send resolution
+    const res = parseInt(document.getElementById('resSelect').value);
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+    const scale = res / Math.min(vw, vh);
+    canvas.width = Math.round(vw * scale);
+    canvas.height = Math.round(vh * scale);
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const quality = parseInt(document.getElementById('qualitySlider').value) / 100;
+
+    canvas.toBlob((blob) => {
+      if (!blob || !ws || ws.readyState !== WebSocket.OPEN) return;
+
+      // Check buffer — skip frame if backed up
+      if (ws.bufferedAmount > 500000) {
+        document.getElementById('bwQueue').textContent = Math.round(ws.bufferedAmount / 1024) + 'k';
+        return;
+      }
+
+      // Send as binary (more efficient than base64)
+      blob.arrayBuffer().then(buf => {
+        ws.send(buf);
+        framesSent++;
+        bytesSent += buf.byteLength;
+        lastFrameSize = buf.byteLength;
+
+        // Update stats
+        fpsCounter++;
+        const now = performance.now();
+        if (now - fpsTime >= 1000) {
+          document.getElementById('statTx').textContent = fpsCounter;
+          fpsCounter = 0;
+          fpsTime = now;
+        }
+
+        document.getElementById('bwSize').textContent = (lastFrameSize / 1024).toFixed(0) + 'KB';
+        document.getElementById('bwRate').textContent = (bytesSent / 1024 / 1024).toFixed(1) + 'MB';
+        document.getElementById('bwQueue').textContent = Math.round(ws.bufferedAmount / 1024);
+      });
+    }, 'image/jpeg', quality);
+  }, interval);
+}
+
+// ─── Start / Stop ───────────────────────────────────────────────────────
+async function startStream() {
+  const btn = document.getElementById('startBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span>Connecting...</span>';
+
+  try {
+    const camOk = await initCamera();
+    if (!camOk) { resetStartBtn(); return; }
+
+    await connectWS();
+
+    // Send initial config to backend
+    ws.send(JSON.stringify({
+      type: 'stream_config',
+      fps: parseInt(document.getElementById('fpsSelect').value),
+      resolution: parseInt(document.getElementById('resSelect').value),
+      format: 'jpeg',
+      transport: 'binary',
+    }));
+
+    streaming = true;
+    startFrameLoop();
+    acquireWakeLock();
+
+    // UI switch
+    document.getElementById('setupPanel').classList.add('hidden');
+    document.getElementById('streamControls').classList.add('active');
+    document.getElementById('liveBadge').classList.add('active');
+    document.getElementById('bwOverlay').style.display = 'flex';
+    document.querySelectorAll('.guide').forEach(g => g.classList.add('active'));
+
+  } catch (err) {
+    showToast('Failed: ' + err.message, 'error');
+    resetStartBtn();
+  }
+}
+
+function stopStream() {
+  streaming = false;
+
+  if (frameTimer) { clearInterval(frameTimer); frameTimer = null; }
+  if (ws) { ws.close(); ws = null; }
+  if (mediaStream) { mediaStream.getTracks().forEach(t => t.stop()); mediaStream = null; }
+
+  releaseWakeLock();
+  updateConnStatus('off', 'Offline');
+
+  // UI switch
+  document.getElementById('setupPanel').classList.remove('hidden');
+  document.getElementById('streamControls').classList.remove('active');
+  document.getElementById('liveBadge').classList.remove('active');
+  document.getElementById('bwOverlay').style.display = 'none';
+  document.querySelectorAll('.guide').forEach(g => g.classList.remove('active'));
+
+  resetStartBtn();
+  bytesSent = 0;
+  framesSent = 0;
+
+  showToast('Stream stopped', 'success');
+}
+
+function resetStartBtn() {
+  const btn = document.getElementById('startBtn');
+  btn.disabled = false;
+  btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg> Start Streaming';
+}
+
+// ─── Flip Camera ────────────────────────────────────────────────────────
+async function flipCamera() {
+  const sel = document.getElementById('camSelect');
+  sel.value = sel.value === 'environment' ? 'user' : 'environment';
+  torchOn = false;
+  await initCamera();
+}
+
+// ─── Torch ──────────────────────────────────────────────────────────────
+async function toggleTorch() {
+  if (!mediaStream) return;
+  const track = mediaStream.getVideoTracks()[0];
+  const caps = track.getCapabilities?.();
+  if (!caps?.torch) { showToast('Torch not supported', 'error'); return; }
+  torchOn = !torchOn;
+  try {
+    await track.applyConstraints({ advanced: [{ torch: torchOn }] });
+    document.getElementById('torchBtn').style.color = torchOn ? 'var(--amber)' : 'var(--text-dim)';
+  } catch (e) {
+    showToast('Torch failed', 'error');
+  }
+}
+
+// ─── Quality Update ─────────────────────────────────────────────────────
+function updateQuality(val) {
+  document.getElementById('qualityVal').textContent = val;
+}
+
+// ─── Wake Lock ──────────────────────────────────────────────────────────
+async function acquireWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      document.getElementById('wakeBadge').classList.add('active');
+      wakeLock.addEventListener('release', () => {
+        document.getElementById('wakeBadge').classList.remove('active');
+      });
+    }
+  } catch (e) { /* not supported or denied */ }
+}
+
+function releaseWakeLock() {
+  if (wakeLock) {
+    wakeLock.release();
+    wakeLock = null;
+  }
+  document.getElementById('wakeBadge').classList.remove('active');
+}
+
+// Re-acquire wake lock when page becomes visible again
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && streaming) {
+    acquireWakeLock();
+  }
+});
+
+// ─── Connection Status ──────────────────────────────────────────────────
+function updateConnStatus(state, label) {
+  const dot = document.getElementById('connDot');
+  const lbl = document.getElementById('connLabel');
+  dot.className = 'conn-dot';
+  if (state === 'live') dot.classList.add('live');
+  if (state === 'error') dot.classList.add('error');
+  lbl.textContent = label;
+}
+
+// ─── Toasts ─────────────────────────────────────────────────────────────
+function showToast(msg, type = '') {
+  const container = document.getElementById('toasts');
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.3s';
+    setTimeout(() => el.remove(), 300);
+  }, 2500);
+}
+
+// ─── Service Worker Registration ────────────────────────────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POSE — Live Motion Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg: #07080a;
+    --surface: #0d0f13;
+    --surface-2: #13161c;
+    --border: #1c2028;
+    --border-glow: #00ffa822;
+    --text: #e8eaf0;
+    --text-dim: #6b7280;
+    --text-muted: #3a3f4a;
+    --accent: #00ffa8;
+    --accent-dim: #00ffa844;
+    --accent-bg: #00ffa80a;
+    --warn: #ff6b35;
+    --danger: #ff3860;
+    --blue: #38bdf8;
+    --purple: #a78bfa;
+    --radius: 12px;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Outfit', sans-serif;
+  }
+
+  html { font-size: 15px; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ─── Ambient Background ─── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 60% 40% at 20% 10%, #00ffa808 0%, transparent 60%),
+      radial-gradient(ellipse 50% 50% at 80% 80%, #38bdf808 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ─── Scanline Overlay ─── */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  .app { position: relative; z-index: 1; }
+
+  /* ─── Header ─── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 28px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    backdrop-filter: blur(20px);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: var(--accent);
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .logo-icon::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, transparent 40%, rgba(255,255,255,0.2));
+  }
+
+  .logo-icon svg { width: 20px; height: 20px; position: relative; z-index: 1; }
+
+  .logo h1 {
+    font-family: var(--mono);
+    font-size: 1.2rem;
+    font-weight: 700;
+    letter-spacing: 4px;
+    color: var(--accent);
+    text-transform: uppercase;
+  }
+
+  .logo span {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 2px;
+    font-weight: 400;
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  /* ─── Status Badges ─── */
+  .status-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 100px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: background 0.3s;
+  }
+
+  .status-badge.connected .status-dot {
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    animation: pulse-dot 2s infinite;
+  }
+
+  .status-badge.disconnected .status-dot {
+    background: var(--danger);
+    box-shadow: 0 0 8px var(--danger);
+  }
+
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ─── Main Grid ─── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    grid-template-rows: auto auto;
+    gap: 1px;
+    background: var(--border);
+    min-height: calc(100vh - 77px);
+  }
+
+  /* ─── Video Panel ─── */
+  .video-panel {
+    background: var(--bg);
+    padding: 20px;
+    grid-row: span 2;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .video-container {
+    position: relative;
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    flex: 1;
+    min-height: 400px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .video-container canvas,
+  .video-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  #videoFrame {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  #skeletonCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .video-overlay-tl, .video-overlay-tr, .video-overlay-bl, .video-overlay-br {
+    position: absolute;
+    width: 24px; height: 24px;
+    border-color: var(--accent);
+    border-style: solid;
+    opacity: 0.5;
+  }
+  .video-overlay-tl { top: 12px; left: 12px; border-width: 2px 0 0 2px; }
+  .video-overlay-tr { top: 12px; right: 12px; border-width: 2px 2px 0 0; }
+  .video-overlay-bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
+  .video-overlay-br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
+
+  .video-hud {
+    position: absolute;
+    top: 14px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 20px;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--accent);
+    background: rgba(7,8,10,0.8);
+    padding: 6px 18px;
+    border-radius: 100px;
+    border: 1px solid var(--border-glow);
+    backdrop-filter: blur(10px);
+    letter-spacing: 1px;
+  }
+
+  .video-hud span { opacity: 0.5; }
+
+  .no-stream {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    color: var(--text-muted);
+    text-align: center;
+    padding: 40px;
+  }
+
+  .no-stream svg { opacity: 0.3; }
+
+  .no-stream h3 {
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .no-stream p {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    max-width: 320px;
+    line-height: 1.6;
+  }
+
+  /* ─── Side Panels ─── */
+  .side-panel {
+    background: var(--bg);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+
+  .panel-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .panel-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .panel-card-header h3 {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 600;
+  }
+
+  .panel-card-body { padding: 16px; }
+
+  /* ─── Angle Meters ─── */
+  .angle-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .angle-item {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: 1px solid transparent;
+    transition: border-color 0.3s;
+  }
+
+  .angle-item.active { border-color: var(--border-glow); }
+
+  .angle-label {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .angle-value {
+    font-family: var(--mono);
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1;
+  }
+
+  .angle-value .deg {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    font-weight: 400;
+  }
+
+  .angle-bar {
+    height: 3px;
+    background: var(--surface);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .angle-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+    transition: width 0.2s ease-out;
+    box-shadow: 0 0 6px var(--accent-dim);
+  }
+
+  /* ─── Metrics Row ─── */
+  .metrics-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .metric-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    text-align: center;
+  }
+
+  .metric-label {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+
+  .metric-value {
+    font-family: var(--mono);
+    font-size: 1.6rem;
+    font-weight: 700;
+    color: var(--accent);
+    line-height: 1;
+  }
+
+  .metric-value.warn { color: var(--warn); }
+  .metric-value.off { color: var(--text-muted); }
+
+  /* ─── Landmark Table ─── */
+  .landmark-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+  }
+
+  .landmark-table th {
+    text-align: left;
+    padding: 8px 10px;
+    color: var(--text-muted);
+    font-weight: 500;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    font-size: 0.58rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .landmark-table td {
+    padding: 6px 10px;
+    color: var(--text-dim);
+    border-bottom: 1px solid rgba(28,32,40,0.5);
+  }
+
+  .landmark-table tr:hover td { color: var(--text); }
+
+  .landmark-name { color: var(--text); font-weight: 500; }
+
+  .vis-bar {
+    display: inline-block;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    min-width: 2px;
+    vertical-align: middle;
+  }
+
+  /* ─── Controls Bar ─── */
+  .controls-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .control-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+  }
+
+  .control-group label {
+    font-family: var(--mono);
+    font-size: 0.62rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .control-group input[type="text"] {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    width: 220px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .control-group input[type="text"]:focus { border-color: var(--accent); }
+
+  .control-group select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    outline: none;
+    cursor: pointer;
+  }
+
+  .btn {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    padding: 7px 16px;
+    border: 1px solid var(--accent);
+    background: transparent;
+    color: var(--accent);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+    font-weight: 600;
+  }
+
+  .btn:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .btn.active {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  .btn-danger {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+
+  .btn-danger:hover {
+    background: var(--danger);
+    color: white;
+  }
+
+  /* ─── Recording Indicator ─── */
+  .recording-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    display: none;
+    animation: rec-blink 1s infinite;
+  }
+
+  .recording-dot.active { display: block; }
+
+  @keyframes rec-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+
+  /* ─── Responsive ─── */
+  @media (max-width: 900px) {
+    .main-grid {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto;
+    }
+    .video-panel { grid-row: auto; }
+    .video-container { min-height: 280px; }
+    .angle-grid { grid-template-columns: 1fr 1fr; }
+  }
+
+  /* ─── Scrollbar ─── */
+  ::-webkit-scrollbar { width: 5px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Header -->
+  <header>
+    <div class="logo">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#07080a" stroke-width="2.5" stroke-linecap="round">
+          <circle cx="12" cy="5" r="2"/>
+          <line x1="12" y1="7" x2="12" y2="15"/>
+          <line x1="12" y1="9" x2="8" y2="13"/>
+          <line x1="12" y1="9" x2="16" y2="13"/>
+          <line x1="12" y1="15" x2="9" y2="20"/>
+          <line x1="12" y1="15" x2="15" y2="20"/>
+        </svg>
+      </div>
+      <div>
+        <h1>POSE</h1>
+        <span>Live Motion Analysis</span>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="recording-dot" id="recDot"></div>
+      <div class="status-badge" id="streamStatus">
+        <div class="status-dot"></div>
+        <span>Stream Offline</span>
+      </div>
+      <div class="status-badge" id="wsStatus">
+        <div class="status-dot"></div>
+        <span>WS Disconnected</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Controls Bar -->
+  <div style="padding: 14px 20px; background: var(--surface); border-bottom: 1px solid var(--border);">
+    <div class="controls-bar">
+      <div class="control-group">
+        <label>WS Server</label>
+        <input type="text" id="wsUrl" value="ws://localhost:8765" placeholder="ws://host:port">
+      </div>
+      <button class="btn" id="connectBtn" onclick="toggleConnection()">Connect</button>
+      <div class="control-group">
+        <label>Overlay</label>
+        <select id="overlayMode" onchange="setOverlay(this.value)">
+          <option value="skeleton">Skeleton</option>
+          <option value="points">Points Only</option>
+          <option value="off">Off</option>
+        </select>
+      </div>
+      <button class="btn" id="recordBtn" onclick="toggleRecording()">Record Data</button>
+    </div>
+  </div>
+
+  <!-- Main Content -->
+  <div class="main-grid">
+    <!-- Video Panel -->
+    <div class="video-panel">
+      <div class="video-container" id="videoContainer">
+        <img id="videoFrame" alt="">
+        <canvas id="skeletonCanvas"></canvas>
+        <div class="video-overlay-tl"></div>
+        <div class="video-overlay-tr"></div>
+        <div class="video-overlay-bl"></div>
+        <div class="video-overlay-br"></div>
+        <div class="video-hud" id="videoHud" style="display:none;">
+          <div>FPS <span id="hudFps">--</span></div>
+          <div>LATENCY <span id="hudLatency">--</span>ms</div>
+          <div>POSE <span id="hudPose">--</span></div>
+        </div>
+        <div class="no-stream" id="noStream">
+          <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round">
+            <circle cx="12" cy="5" r="2.5"/>
+            <line x1="12" y1="7.5" x2="12" y2="15"/>
+            <line x1="12" y1="10" x2="7" y2="14"/>
+            <line x1="12" y1="10" x2="17" y2="14"/>
+            <line x1="12" y1="15" x2="8" y2="21"/>
+            <line x1="12" y1="15" x2="16" y2="21"/>
+          </svg>
+          <h3>Awaiting Stream</h3>
+          <p>Connect to the WebSocket server to begin live pose analysis. Enter your server address above and click Connect.</p>
+        </div>
+      </div>
+
+      <!-- Metrics Row -->
+      <div class="metrics-row">
+        <div class="metric-card">
+          <div class="metric-label">Analysis FPS</div>
+          <div class="metric-value" id="metricFps">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Latency</div>
+          <div class="metric-value" id="metricLatency">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Pose Detected</div>
+          <div class="metric-value off" id="metricPose">NO</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Side Panels -->
+    <div class="side-panel">
+      <!-- Joint Angles -->
+      <div class="panel-card">
+        <div class="panel-card-header">
+          <h3>Joint Angles</h3>
+          <span style="font-family: var(--mono); font-size: 0.6rem; color: var(--text-muted);">DEGREES</span>
+        </div>
+        <div class="panel-card-body">
+          <div class="angle-grid" id="angleGrid">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Key Landmarks -->
+      <div class="panel-card">
+        <div class="panel-card-header">
+          <h3>Key Landmarks</h3>
+          <span style="font-family: var(--mono); font-size: 0.6rem; color: var(--text-muted);">XYZ + VIS</span>
+        </div>
+        <div class="panel-card-body" style="padding: 0; max-height: 340px; overflow-y: auto;">
+          <table class="landmark-table" id="landmarkTable">
+            <thead>
+              <tr><th>Point</th><th>X</th><th>Y</th><th>Z</th><th>Vis</th></tr>
+            </thead>
+            <tbody id="landmarkBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ─── State ──────────────────────────────────────────────────────────────
+let ws = null;
+let connected = false;
+let overlayMode = 'skeleton';
+let recording = false;
+let recordedFrames = [];
+let lastTimestamp = 0;
+
+const ANGLE_KEYS = [
+  { key: 'left_shoulder',  label: 'L Shoulder' },
+  { key: 'right_shoulder', label: 'R Shoulder' },
+  { key: 'left_elbow',     label: 'L Elbow' },
+  { key: 'right_elbow',    label: 'R Elbow' },
+  { key: 'left_hip',       label: 'L Hip' },
+  { key: 'right_hip',      label: 'R Hip' },
+  { key: 'left_knee',      label: 'L Knee' },
+  { key: 'right_knee',     label: 'R Knee' },
+];
+
+const KEY_LANDMARKS = [
+  0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28
+];
+
+// ─── Init Angle Grid ────────────────────────────────────────────────────
+function initAngleGrid() {
+  const grid = document.getElementById('angleGrid');
+  grid.innerHTML = ANGLE_KEYS.map(a => `
+    <div class="angle-item" id="angle_${a.key}">
+      <div class="angle-label">${a.label}</div>
+      <div class="angle-value"><span id="val_${a.key}">--</span><span class="deg">°</span></div>
+      <div class="angle-bar"><div class="angle-bar-fill" id="bar_${a.key}" style="width: 0%"></div></div>
+    </div>
+  `).join('');
+}
+
+// ─── WebSocket Connection ───────────────────────────────────────────────
+function toggleConnection() {
+  if (connected) {
+    disconnect();
+  } else {
+    connect();
+  }
+}
+
+function connect() {
+  const url = document.getElementById('wsUrl').value.trim();
+  if (!url) return;
+
+  try {
+    ws = new WebSocket(url);
+  } catch(e) {
+    updateWSStatus(false);
+    return;
+  }
+
+  ws.onopen = () => {
+    connected = true;
+    updateWSStatus(true);
+    document.getElementById('connectBtn').textContent = 'Disconnect';
+    document.getElementById('connectBtn').classList.add('active');
+  };
+
+  ws.onclose = () => {
+    connected = false;
+    updateWSStatus(false);
+    updateStreamStatus(false);
+    document.getElementById('connectBtn').textContent = 'Connect';
+    document.getElementById('connectBtn').classList.remove('active');
+    document.getElementById('videoHud').style.display = 'none';
+    document.getElementById('noStream').style.display = 'flex';
+  };
+
+  ws.onerror = () => {
+    connected = false;
+    updateWSStatus(false);
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'pose_frame') {
+        handleFrame(data);
+      }
+    } catch(e) {
+      console.error('Parse error:', e);
+    }
+  };
+}
+
+function disconnect() {
+  if (ws) {
+    ws.close();
+    ws = null;
+  }
+}
+
+// ─── Frame Handler ──────────────────────────────────────────────────────
+function handleFrame(data) {
+  const now = performance.now();
+  const latency = data.timestamp ? Math.round((Date.now() / 1000 - data.timestamp) * 1000) : 0;
+
+  // Update video
+  const img = document.getElementById('videoFrame');
+  img.src = 'data:image/jpeg;base64,' + data.frame;
+  document.getElementById('noStream').style.display = 'none';
+  document.getElementById('videoHud').style.display = 'flex';
+
+  // Stream status
+  updateStreamStatus(data.stream_connected);
+
+  // HUD
+  document.getElementById('hudFps').textContent = data.fps || '--';
+  document.getElementById('hudLatency').textContent = Math.abs(latency);
+  document.getElementById('hudPose').textContent = data.pose_detected ? 'YES' : 'NO';
+
+  // Metrics
+  document.getElementById('metricFps').textContent = data.fps || '--';
+  const latEl = document.getElementById('metricLatency');
+  latEl.textContent = Math.abs(latency) + 'ms';
+  latEl.className = 'metric-value' + (Math.abs(latency) > 200 ? ' warn' : '');
+
+  const poseEl = document.getElementById('metricPose');
+  poseEl.textContent = data.pose_detected ? 'YES' : 'NO';
+  poseEl.className = 'metric-value' + (data.pose_detected ? '' : ' off');
+
+  // Draw skeleton overlay
+  if (data.landmarks && overlayMode !== 'off') {
+    drawSkeleton(data.landmarks, data.connections);
+  } else {
+    clearSkeleton();
+  }
+
+  // Angles
+  if (data.angles) {
+    updateAngles(data.angles);
+  }
+
+  // Landmarks table
+  if (data.landmarks) {
+    updateLandmarks(data.landmarks);
+  }
+
+  // Recording
+  if (recording) {
+    recordedFrames.push({
+      timestamp: data.timestamp,
+      landmarks: data.landmarks,
+      angles: data.angles,
+    });
+  }
+}
+
+// ─── Skeleton Drawing ───────────────────────────────────────────────────
+function drawSkeleton(landmarks, connections) {
+  const canvas = document.getElementById('skeletonCanvas');
+  const container = document.getElementById('videoContainer');
+  const img = document.getElementById('videoFrame');
+
+  canvas.width = container.clientWidth;
+  canvas.height = container.clientHeight;
+
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Compute image display area (object-fit: contain)
+  const imgRatio = img.naturalWidth / (img.naturalHeight || 1);
+  const cntRatio = canvas.width / canvas.height;
+
+  let drawW, drawH, offsetX, offsetY;
+  if (imgRatio > cntRatio) {
+    drawW = canvas.width;
+    drawH = canvas.width / imgRatio;
+    offsetX = 0;
+    offsetY = (canvas.height - drawH) / 2;
+  } else {
+    drawH = canvas.height;
+    drawW = canvas.height * imgRatio;
+    offsetX = (canvas.width - drawW) / 2;
+    offsetY = 0;
+  }
+
+  function toPixel(lm) {
+    return {
+      x: offsetX + lm.x * drawW,
+      y: offsetY + lm.y * drawH,
+    };
+  }
+
+  // Draw connections
+  if (overlayMode === 'skeleton' && connections) {
+    ctx.strokeStyle = 'rgba(0, 255, 168, 0.6)';
+    ctx.lineWidth = 2;
+    ctx.shadowColor = 'rgba(0, 255, 168, 0.3)';
+    ctx.shadowBlur = 4;
+
+    for (const [i, j] of connections) {
+      if (i < landmarks.length && j < landmarks.length) {
+        const a = toPixel(landmarks[i]);
+        const b = toPixel(landmarks[j]);
+        const vis = Math.min(landmarks[i].visibility, landmarks[j].visibility);
+        if (vis < 0.3) continue;
+        ctx.globalAlpha = vis;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Draw points
+  ctx.shadowBlur = 6;
+  ctx.shadowColor = 'rgba(56, 189, 248, 0.5)';
+  for (const lm of landmarks) {
+    if (lm.visibility < 0.3) continue;
+    const p = toPixel(lm);
+    ctx.globalAlpha = lm.visibility;
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+}
+
+function clearSkeleton() {
+  const canvas = document.getElementById('skeletonCanvas');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+// ─── Angle Updates ──────────────────────────────────────────────────────
+function updateAngles(angles) {
+  for (const a of ANGLE_KEYS) {
+    const val = angles[a.key];
+    const el = document.getElementById('val_' + a.key);
+    const bar = document.getElementById('bar_' + a.key);
+    const item = document.getElementById('angle_' + a.key);
+    if (val !== undefined && val !== null) {
+      el.textContent = Math.round(val);
+      bar.style.width = (val / 180 * 100) + '%';
+      item.classList.add('active');
+
+      // Color coding
+      if (val > 160 || val < 20) {
+        bar.style.background = 'var(--warn)';
+      } else {
+        bar.style.background = 'var(--accent)';
+      }
+    } else {
+      el.textContent = '--';
+      bar.style.width = '0%';
+      item.classList.remove('active');
+    }
+  }
+}
+
+// ─── Landmark Table ─────────────────────────────────────────────────────
+function updateLandmarks(landmarks) {
+  const body = document.getElementById('landmarkBody');
+  let html = '';
+  for (const idx of KEY_LANDMARKS) {
+    if (idx < landmarks.length) {
+      const lm = landmarks[idx];
+      const visW = Math.round(lm.visibility * 40);
+      html += `<tr>
+        <td class="landmark-name">${lm.name}</td>
+        <td>${lm.x.toFixed(3)}</td>
+        <td>${lm.y.toFixed(3)}</td>
+        <td>${lm.z.toFixed(3)}</td>
+        <td><span class="vis-bar" style="width:${visW}px"></span></td>
+      </tr>`;
+    }
+  }
+  body.innerHTML = html;
+}
+
+// ─── Status Updates ─────────────────────────────────────────────────────
+function updateWSStatus(isConnected) {
+  const el = document.getElementById('wsStatus');
+  el.className = 'status-badge ' + (isConnected ? 'connected' : 'disconnected');
+  el.querySelector('span').textContent = isConnected ? 'WS Connected' : 'WS Disconnected';
+}
+
+function updateStreamStatus(isConnected) {
+  const el = document.getElementById('streamStatus');
+  el.className = 'status-badge ' + (isConnected ? 'connected' : 'disconnected');
+  el.querySelector('span').textContent = isConnected ? 'Stream Live' : 'Stream Offline';
+}
+
+// ─── Overlay Mode ───────────────────────────────────────────────────────
+function setOverlay(mode) {
+  overlayMode = mode;
+  if (mode === 'off') clearSkeleton();
+}
+
+// ─── Data Recording ─────────────────────────────────────────────────────
+function toggleRecording() {
+  const btn = document.getElementById('recordBtn');
+  const dot = document.getElementById('recDot');
+
+  if (!recording) {
+    recording = true;
+    recordedFrames = [];
+    btn.textContent = 'Stop & Save';
+    btn.classList.add('active');
+    dot.classList.add('active');
+  } else {
+    recording = false;
+    btn.textContent = 'Record Data';
+    btn.classList.remove('active');
+    dot.classList.remove('active');
+
+    // Download JSON
+    if (recordedFrames.length > 0) {
+      const blob = new Blob([JSON.stringify(recordedFrames, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `pose_data_${new Date().toISOString().slice(0,19).replace(/:/g,'-')}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
+// ─── Boot ───────────────────────────────────────────────────────────────
+initAngleGrid();
+</script>
+</body>
+</html>
